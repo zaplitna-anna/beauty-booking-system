@@ -60,3 +60,12 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["role"],
+                condition=models.Q(role="MASTER"),
+                name="users_only_one_master",
+            ),
+        ]

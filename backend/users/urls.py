@@ -8,6 +8,7 @@ from .views import (
     ClientAccessView,
     MasterAccessView,
     users_status,
+    LogoutView,
 )
 
 
@@ -23,4 +24,6 @@ urlpatterns = [
     path("client-access/", ClientAccessView.as_view(), name="client-access"),
 
     path("master-access/", MasterAccessView.as_view(), name="master-access"),
+
+    path("logout/", LogoutView.as_view(), name="users-logout"),
 ]

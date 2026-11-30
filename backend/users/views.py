@@ -80,3 +80,13 @@ class MasterAccessView(APIView):
             "name": request.user.name
         })
 
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        Token.objects.filter(user=request.user).delete()
+
+        return Response({
+            "message": "Вихід із системи виконано успішно."
+        })

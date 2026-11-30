@@ -244,3 +244,4 @@ frontend/.env.*
 Thumbs.db
 backend/.env
 backend/.venv/
+backend/media/

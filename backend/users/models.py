@@ -1,7 +1,7 @@
 import uuid
 from django.contrib.auth.models import AbstractUser
 from django.db import models
-from django.core.validators import RegexValidator
+from django.core.validators import RegexValidator, MaxValueValidator
 from .managers import UserManager
 
 ua_phone_validator = RegexValidator(
@@ -51,6 +51,26 @@ class User(AbstractUser):
         "Спеціалізація",
         max_length=150,
         blank=True
+    )
+
+    about = models.TextField(
+    "Про майстра",
+    max_length=1500,
+    blank=True,
+    )
+
+    experience_years = models.PositiveSmallIntegerField(
+        "Досвід роботи (років)",
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(80)],
+    )
+
+    photo = models.ImageField(
+        "Фото майстра",
+        upload_to="masters/",
+        null=True,
+        blank=True,
     )
 
     USERNAME_FIELD = "email"

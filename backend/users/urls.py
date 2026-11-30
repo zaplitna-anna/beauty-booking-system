@@ -1,4 +1,3 @@
-
 from django.urls import path
 
 from .views import (
@@ -10,7 +9,7 @@ from .views import (
     users_status,
     LogoutView,
 )
-
+from .profile_views import MasterProfileView
 
 urlpatterns = [
     path("status/", users_status, name="users-status"),
@@ -26,4 +25,6 @@ urlpatterns = [
     path("master-access/", MasterAccessView.as_view(), name="master-access"),
 
     path("logout/", LogoutView.as_view(), name="users-logout"),
+    
+    path("master-profile/", MasterProfileView.as_view(), name="users-master-profile",),
 ]

@@ -1,87 +1,30 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { getServices } from '../services/api'
 
-const categories = [
-    'Усі послуги',
-    'Нігті',
-    'Брови',
-    'Вії',
-]
+const services = ref([])
+const loading = ref(true)
+const error = ref('')
 
-const selectedCategory = ref('Усі послуги')
+const formatPrice = (value) =>
+    `${Number(value).toLocaleString('uk-UA', { maximumFractionDigits: 2 })} грн`
 
-const services = [
-    {
-        id: 1,
-        name: 'Манікюр',
-        category: 'Нігті',
-        description:
-            'Догляд за нігтями, акуратна форма та охайний вигляд рук.',
-        duration: 60,
-        price: 500,
-        icon: 'fa-solid fa-hand-sparkles',
-    },
-    {
-        id: 2,
-        name: 'Манікюр із покриттям',
-        category: 'Нігті',
-        description:
-            'Манікюр із нанесенням стійкого декоративного покриття.',
-        duration: 90,
-        price: 650,
-        icon: 'fa-solid fa-paintbrush',
-    },
-    {
-        id: 3,
-        name: 'Педикюр',
-        category: 'Нігті',
-        description:
-            'Комплексний догляд за стопами та нігтями.',
-        duration: 90,
-        price: 700,
-        icon: 'fa-solid fa-spa',
-    },
-    {
-        id: 4,
-        name: 'Оформлення брів',
-        category: 'Брови',
-        description:
-            'Корекція форми та фарбування для виразного погляду.',
-        duration: 45,
-        price: 350,
-        icon: 'fa-solid fa-wand-magic-sparkles',
-    },
-    {
-        id: 5,
-        name: 'Корекція брів',
-        category: 'Брови',
-        description:
-            'Надання бровам гармонійної форми з урахуванням рис обличчя.',
-        duration: 30,
-        price: 300,
-        icon: 'fa-solid fa-feather',
-    },
-    {
-        id: 6,
-        name: 'Ламінування вій',
-        category: 'Вії',
-        description:
-            'Процедура для виразного вигину та доглянутого вигляду вій.',
-        duration: 60,
-        price: 600,
-        icon: 'fa-solid fa-eye',
-    },
-]
-
-const filteredServices = computed(() => {
-    if (selectedCategory.value === 'Усі послуги') {
-        return services
+async function loadServices() {
+    loading.value = true
+    error.value = ''
+    try {
+        const result = await getServices()
+        if (!Array.isArray(result)) throw new Error('Сервер повернув невірний список послуг.')
+        services.value = result
+    } catch (err) {
+        services.value = []
+        error.value = err.message || 'Не вдалося завантажити послуги.'
+    } finally {
+        loading.value = false
     }
+}
 
-    return services.filter(
-        (service) => service.category === selectedCategory.value
-    )
-})
+onMounted(loadServices)
 </script>
 
 <template>
@@ -105,26 +48,20 @@ const filteredServices = computed(() => {
                     </div>
 
                     <span class="services-count">
-                        Знайдено послуг: {{ filteredServices.length }}
+                        Доступно послуг: {{ services.length }}
                     </span>
                 </div>
-                <div class="category-filters">
-                    <button v-for="category in categories" :key="category" type="button" class="filter-button"
-                        :class="{ active: selectedCategory === category }" :aria-pressed="selectedCategory === category"
-                        @click="selectedCategory = category">
-                        {{ category }}
-                    </button>
+                <p v-if="loading" class="empty-message" role="status">Завантажуємо послуги…</p>
+                <div v-else-if="error" class="empty-message" role="alert">
+                    {{ error }}
+                    <button type="button" class="retry-button" @click="loadServices">Спробувати ще раз</button>
                 </div>
-                <div class="services-grid">
-                    <article v-for="service in filteredServices" :key="service.id" class="service-card">
+                <div v-if="!loading && !error && services.length" class="services-grid">
+                    <article v-for="service in services" :key="service.id" class="service-card">
                         <div class="card-top">
                             <div class="service-icon">
-                                <i :class="service.icon"></i>
+                                <i class="fa-solid fa-spa" aria-hidden="true"></i>
                             </div>
-
-                            <span class="category-badge">
-                                {{ service.category }}
-                            </span>
                         </div>
 
                         <h3>{{ service.name }}</h3>
@@ -136,29 +73,23 @@ const filteredServices = computed(() => {
                         <div class="service-info">
                             <div class="info-item">
                                 <i class="fa-regular fa-clock"></i>
-                                <span>{{ service.duration }} хв</span>
+                                <span>{{ service.duration_minutes }} хв</span>
                             </div>
 
                             <div class="service-price">
-                                {{ service.price }} грн
+                                {{ formatPrice(service.price) }}
                             </div>
                         </div>
 
-                        <RouterLink to="/booking" class="booking-button">
+                        <RouterLink :to="{ path: '/booking', query: { service: service.id } }" class="booking-button">
                             Записатися
                             <i class="fa-solid fa-arrow-right"></i>
                         </RouterLink>
                     </article>
                 </div>
 
-                <p v-if="filteredServices.length === 0" class="empty-message">
-                    У цій категорії поки немає послуг.
-                </p>
-
-                <p class="demo-notice">
-                    Послуги та ціни наведено для демонстрації.
-                    Актуальні дані завантажуватимуться із сервера
-                    після інтеграції.
+                <p v-if="!loading && !error && services.length === 0" class="empty-message">
+                    Майстер поки не додав послуг. Завітайте пізніше.
                 </p>
             </div>
         </section>
@@ -279,6 +210,17 @@ const filteredServices = computed(() => {
     background: var(--main-color);
     border-color: var(--main-color);
     color: white;
+}
+
+.retry-button {
+    display: inline-block;
+    margin-left: 12px;
+    padding: 8px 14px;
+    border: 1px solid var(--main-color);
+    border-radius: 20px;
+    color: var(--main-color);
+    background: white;
+    cursor: pointer;
 }
 
 .services-grid {

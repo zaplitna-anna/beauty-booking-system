@@ -1,80 +1,175 @@
 <script setup>
-import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  createBooking, getAvailableSlots, getBookingWindow, getServices,
+} from '../services/api'
+import { loadCurrentUser, clearAuth } from '../services/auth'
 
 const route = useRoute()
-
-const services = [
-    { id: 1, name: 'Манікюр', duration: 60, price: 500 },
-    { id: 2, name: 'Манікюр із покриттям', duration: 90, price: 650 },
-    { id: 3, name: 'Педикюр', duration: 90, price: 700 },
-    { id: 4, name: 'Оформлення брів', duration: 45, price: 350 },
-    { id: 5, name: 'Корекція брів', duration: 30, price: 300 },
-    { id: 6, name: 'Ламінування вій', duration: 60, price: 600 },
-]
-
-const timeSlots = [
-    '09:00',
-    '10:30',
-    '12:00',
-    '14:00',
-    '15:30',
-    '17:00',
-]
-
-const now = new Date()
-const today = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-].join('-')
-
-const serviceFromUrl = String(route.query.service ?? '')
-
-const selectedServiceId = ref(
-    services.some((service) => String(service.id) === serviceFromUrl)
-        ? serviceFromUrl
-        : ''
-)
-
-const selectedDate = ref('')
+const router = useRouter()
+const services = ref([])
+const bookingWindow = ref(null)
+const loadingInitial = ref(true)
+const pageError = ref('')
+const selectedServiceId = ref(typeof route.query.service === 'string' ? route.query.service : '')
+const selectedDate = ref(typeof route.query.date === 'string' ? route.query.date : '')
 const selectedTime = ref('')
-const showNotice = ref(false)
+const initialTime = ref(typeof route.query.time === 'string' ? route.query.time : '')
+const availableSlots = ref([])
+const loadingSlots = ref(false)
+const slotsError = ref('')
+const submitting = ref(false)
+const bookingError = ref('')
+let latestSlotsRequest = 0
 
-const selectedService = computed(() =>
-    services.find(
-        (service) => String(service.id) === selectedServiceId.value
-    )
+const selectedService = computed(() => services.value.find(
+  (service) => String(service.id) === selectedServiceId.value
+))
+const minDate = computed(() => bookingWindow.value?.min_date || '')
+const maxDate = computed(() => bookingWindow.value?.max_date || '')
+const validDate = computed(() => Boolean(
+  selectedDate.value && bookingWindow.value &&
+  selectedDate.value >= minDate.value && selectedDate.value <= maxDate.value
+))
+const canSubmit = computed(() => Boolean(
+  selectedService.value && validDate.value &&
+  availableSlots.value.includes(selectedTime.value) &&
+  !loadingInitial.value && !loadingSlots.value && !submitting.value
+))
+const formattedDate = computed(() => selectedDate.value
+  ? new Date(`${selectedDate.value}T12:00:00`).toLocaleDateString('uk-UA')
+  : 'Не обрано'
 )
+const formatPrice = (value) =>
+  `${Number(value).toLocaleString('uk-UA', { maximumFractionDigits: 2 })} грн`
 
-const formattedDate = computed(() => {
-    if (!selectedDate.value) {
-        return 'Не обрано'
+async function loadInitialData() {
+  loadingInitial.value = true
+  pageError.value = ''
+  try {
+    const [list, window] = await Promise.all([getServices(), getBookingWindow()])
+    if (!Array.isArray(list) || !window?.min_date || !window?.max_date) {
+      throw new Error('Сервер повернув некоректні дані для запису.')
     }
+    services.value = list
+    bookingWindow.value = window
+    if (!list.some((service) => String(service.id) === selectedServiceId.value)) {
+      selectedServiceId.value = ''
+      initialTime.value = ''
+    }
+    if (selectedDate.value && !validDate.value) {
+      selectedDate.value = ''
+      initialTime.value = ''
+    }
+  } catch (error) {
+    services.value = []
+    bookingWindow.value = null
+    pageError.value = error.message || 'Не вдалося завантажити дані для запису.'
+  } finally {
+    loadingInitial.value = false
+  }
+}
 
-    return new Date(
-        `${selectedDate.value}T12:00:00`
-    ).toLocaleDateString('uk-UA')
+watch([selectedServiceId, selectedDate, minDate, maxDate], async () => {
+  const requestId = ++latestSlotsRequest
+  selectedTime.value = ''
+  availableSlots.value = []
+  slotsError.value = ''
+  bookingError.value = ''
+  loadingSlots.value = false
+
+  if (!selectedService.value || !selectedDate.value || !bookingWindow.value) return
+  if (!validDate.value) {
+    slotsError.value = `Оберіть дату від ${minDate.value} до ${maxDate.value}.`
+    initialTime.value = ''
+    return
+  }
+
+  loadingSlots.value = true
+  try {
+    const data = await getAvailableSlots({ service: selectedServiceId.value, date: selectedDate.value })
+    if (requestId !== latestSlotsRequest) return
+    if (!Array.isArray(data?.slots)) throw new Error('Сервер не повернув список годин.')
+    availableSlots.value = data.slots
+    if (initialTime.value && data.slots.includes(initialTime.value)) {
+      selectedTime.value = initialTime.value
+    }
+    initialTime.value = ''
+  } catch (error) {
+    if (requestId !== latestSlotsRequest) return
+    slotsError.value = error.message || 'Не вдалося отримати доступні години.'
+  } finally {
+    if (requestId === latestSlotsRequest) loadingSlots.value = false
+  }
 })
 
-const canSubmit = computed(
-    () =>
-        selectedService.value &&
-        selectedDate.value >= today &&
-        selectedTime.value
-)
+watch(() => route.query.service, (value) => {
+  const newId = typeof value === 'string' ? value : ''
+  if (newId !== selectedServiceId.value) selectedServiceId.value = newId
+})
 
-function resetSelection() {
-    selectedTime.value = ''
-    showNotice.value = false
+async function reloadSlots() {
+  const requestId = ++latestSlotsRequest
+  selectedTime.value = ''
+  availableSlots.value = []
+  slotsError.value = ''
+  if (!selectedService.value || !validDate.value) return
+  loadingSlots.value = true
+  try {
+    const data = await getAvailableSlots({ service: selectedServiceId.value, date: selectedDate.value })
+    if (requestId !== latestSlotsRequest) return
+    if (!Array.isArray(data?.slots)) throw new Error('Сервер не повернув список годин.')
+    availableSlots.value = data.slots
+  } catch (error) {
+    if (requestId === latestSlotsRequest) slotsError.value = error.message || 'Не вдалося оновити години.'
+  } finally {
+    if (requestId === latestSlotsRequest) loadingSlots.value = false
+  }
 }
 
-function submitBooking() {
-    if (!canSubmit.value) {
-        return
+function loginRedirect() {
+  const redirect = router.resolve({
+    name: 'booking',
+    query: { service: selectedServiceId.value, date: selectedDate.value, time: selectedTime.value },
+  }).fullPath
+  return router.push({ name: 'login', query: { redirect } })
+}
+
+async function submitBooking() {
+  if (!canSubmit.value) return
+  bookingError.value = ''
+  submitting.value = true
+  try {
+    const user = await loadCurrentUser()
+    if (!user) {
+      await loginRedirect()
+      return
     }
-    showNotice.value = true
+    if (user.role !== 'CLIENT') {
+      bookingError.value = 'Онлайн-запис доступний лише клієнтам. Увійдіть як клієнт.'
+      return
+    }
+    await createBooking({
+      service: selectedServiceId.value,
+      date: selectedDate.value,
+      start_time: selectedTime.value,
+    })
+    await router.push({ name: 'my-bookings', query: { created: '1' } })
+  } catch (error) {
+    if (error.status === 401) {
+      clearAuth()
+      await loginRedirect()
+      return
+    }
+    bookingError.value = error.message || 'Не вдалося створити запис.'
+    if (error.status === 400 || error.status === 404) await reloadSlots()
+  } finally {
+    submitting.value = false
+  }
 }
+
+onMounted(loadInitialData)
 </script>
 
 <template>
@@ -93,13 +188,21 @@ function submitBooking() {
                 <div class="booking-layout">
                     <form class="booking-form" @submit.prevent="submitBooking">
                         <h2>Деталі запису</h2>
+                        <p v-if="loadingInitial" class="field-hint" role="status">Завантажуємо послуги та календар…</p>
+                        <p v-else-if="pageError" class="booking-notice error" role="alert">
+                            {{ pageError }}
+                            <button type="button" class="retry-button" @click="loadInitialData">Повторити</button>
+                        </p>
+                        <p v-else-if="services.length === 0" class="field-hint">
+                            Майстер поки не додав послуг. Запис стане доступний після налаштування.
+                        </p>
                         <div class="form-group">
                             <label for="booking-service">
                                 <span class="step-number">01</span>
                                 Обери послугу
                             </label>
 
-                            <select id="booking-service" v-model="selectedServiceId" required @change="resetSelection">
+                            <select id="booking-service" v-model="selectedServiceId" required :disabled="loadingInitial || !!pageError || services.length === 0">
                                 <option value="" disabled>
                                     Оберіть послугу
                                 </option>
@@ -116,11 +219,11 @@ function submitBooking() {
                                 Обери дату
                             </label>
 
-                            <input id="booking-date" v-model="selectedDate" type="date" :min="today" required
-                                @change="resetSelection" />
+                            <input id="booking-date" v-model="selectedDate" type="date" :min="minDate" :max="maxDate"
+                                :disabled="!selectedService || loadingInitial || !!pageError" required />
 
                             <p class="field-hint">
-                                Обери дату, на яку хочеш записатися.
+                                Доступний запис з {{ minDate || '—' }} до {{ maxDate || '—' }} включно.
                             </p>
                         </div>
 
@@ -131,30 +234,33 @@ function submitBooking() {
                             </legend>
 
                             <p class="field-hint">
-                                Наведені години - приклад інтерфейсу.
-                                Реальну доступність підключимо пізніше.
+                                Години показані за реальним графіком майстра та поточними бронюваннями.
                             </p>
 
+                            <p v-if="loadingSlots" class="field-hint" role="status">Шукаємо вільні години…</p>
+                            <p v-else-if="slotsError" class="booking-notice error" role="alert">
+                                {{ slotsError }}
+                                <button type="button" class="retry-button" @click="reloadSlots">Повторити</button>
+                            </p>
+                            <p v-else-if="validDate && selectedService && availableSlots.length === 0" class="field-hint">
+                                На цю дату вільного часу немає. Спробуйте інший день.
+                            </p>
                             <div class="time-grid">
-                                <button v-for="time in timeSlots" :key="time" type="button" class="time-button"
+                                <button v-for="time in availableSlots" :key="time" type="button" class="time-button"
                                     :class="{ active: selectedTime === time }" :aria-pressed="selectedTime === time"
-                                    :disabled="!selectedService || !selectedDate"
-                                    @click="selectedTime = time; showNotice = false">
+                                    :disabled="loadingSlots || submitting"
+                                    @click="selectedTime = time; bookingError = ''">
                                     {{ time }}
                                 </button>
                             </div>
                         </fieldset>
 
                         <button type="submit" class="submit-button" :disabled="!canSubmit">
-                            Переглянути вибір
+                            {{ submitting ? 'Створюємо запис…' : 'Підтвердити запис' }}
                             <i class="fa-solid fa-arrow-right"></i>
                         </button>
 
-                        <p v-if="showNotice" class="booking-notice" role="status">
-                            Ваш вибір готовий до перегляду.
-                            Це демонстраційна форма: запис ще
-                            не створено та не збережено.
-                        </p>
+                        <p v-if="bookingError" class="booking-notice error" role="alert">{{ bookingError }}</p>
                     </form>
 
                     <aside class="booking-summary">
@@ -182,7 +288,7 @@ function submitBooking() {
                             <strong>
                                 {{
                                     selectedService
-                                        ? `${selectedService.duration} хв`
+                                        ? `${selectedService.duration_minutes} хв`
                                         : '—'
                                 }}
                             </strong>
@@ -196,7 +302,7 @@ function submitBooking() {
                             <strong>
                                 {{
                                     selectedService
-                                        ? `${selectedService.price} грн`
+                                        ? formatPrice(selectedService.price)
                                         : '—'
                                 }}
                             </strong>
@@ -204,9 +310,8 @@ function submitBooking() {
 
                         <p class="summary-note">
                             <i class="fa-solid fa-circle-info"></i>
-                            Ціни та години наведено для демонстрації.
-                            Підтвердження справжнього запису
-                            додамо після інтеграції з сервером.
+                            Для підтвердження запису потрібен вхід клієнта.
+                            Після підтвердження бронювання збережеться в системі.
                         </p>
                     </aside>
                 </div>
@@ -497,5 +602,21 @@ function submitBooking() {
     .time-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+}
+
+.booking-notice.error {
+    color: #9c234e;
+    background: #fff0f4;
+    border: 1px solid #f2bccf;
+}
+.retry-button {
+    display: inline-flex;
+    margin-left: 12px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    padding: 4px 10px;
+    background: white;
+    color: inherit;
+    cursor: pointer;
 }
 </style>

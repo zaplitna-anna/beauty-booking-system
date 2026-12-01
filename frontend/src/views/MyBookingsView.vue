@@ -1,24 +1,67 @@
 <script setup>
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import BookingCard from '../components/BookingCard.vue'
+import { cancelBooking, getMyBookings } from '../services/api'
 
-const bookings = [
-    {
-        id: 1,
-        serviceName: 'Манікюр',
-        date: '26.11.2026',
-        startTime: '11:00',
-        endTime: '12:00',
-        status: 'CONFIRMED',
-    },
-    {
-        id: 2,
-        serviceName: 'Оформлення брів',
-        date: '13.11.2026',
-        startTime: '16:00',
-        endTime: '16:45',
-        status: 'CANCELLED',
-    },
-]
+const route = useRoute()
+const bookings = ref([])
+const loading = ref(true)
+const error = ref('')
+const feedback = ref(route.query.created === '1' ? 'Запис успішно створено!' : '')
+const cancellingId = ref(null)
+
+function displayDate(value) {
+  return new Date(`${value}T12:00:00`).toLocaleDateString('uk-UA')
+}
+
+function adaptBooking(item) {
+  return {
+    id: item.id,
+    serviceName: item.service_name,
+    date: displayDate(item.date),
+    rawDate: item.date,
+    startTime: item.start_time?.slice(0, 5) || '',
+    endTime: item.end_time?.slice(0, 5) || '',
+    status: item.status,
+  }
+}
+
+async function loadBookings() {
+  loading.value = true
+  error.value = ''
+  try {
+    const data = await getMyBookings()
+    if (!Array.isArray(data)) throw new Error('Сервер повернув некоректний список записів.')
+    bookings.value = data.map(adaptBooking)
+  } catch (err) {
+    error.value = err.message || 'Не вдалося завантажити записи.'
+    bookings.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+async function cancelMyBooking(booking) {
+  if (cancellingId.value || booking.status !== 'CONFIRMED') return
+  if (!window.confirm(`Скасувати запис на ${booking.date} о ${booking.startTime}?`)) return
+  cancellingId.value = booking.id
+  feedback.value = ''
+  error.value = ''
+  try {
+    const updated = await cancelBooking(booking.id)
+    bookings.value = bookings.value.map((item) => item.id === booking.id
+      ? adaptBooking(updated)
+      : item)
+    feedback.value = 'Бронювання скасовано. Відповідний час знову доступний.'
+  } catch (err) {
+    error.value = err.message || 'Не вдалося скасувати бронювання.'
+  } finally {
+    cancellingId.value = null
+  }
+}
+
+onMounted(loadBookings)
 </script>
 
 <template>
@@ -45,18 +88,24 @@ const bookings = [
                     </span>
                 </div>
 
-                <p class="demo-message">
-                    <i class="fa-solid fa-circle-info"></i>
-                    Це приклади записів для демонстрації інтерфейсу.
-                    Справжні бронювання з'являться після
-                    підключення до сервера.
+                <p v-if="feedback" class="demo-message" role="status">{{ feedback }}</p>
+                <p v-if="error" class="demo-message error" role="alert">
+                    {{ error }}
+                    <button type="button" class="retry-button" @click="loadBookings">Повторити</button>
                 </p>
+                <p v-if="loading" class="demo-message" role="status">Завантажуємо ваші записи…</p>
 
-                <div v-if="bookings.length" class="bookings-grid">
-                    <BookingCard v-for="booking in bookings" :key="booking.id" :booking="booking" />
+                <div v-if="!loading && !error && bookings.length" class="bookings-grid">
+                    <div v-for="booking in bookings" :key="booking.id" class="booking-entry">
+                        <BookingCard :booking="booking" />
+                        <button v-if="booking.status === 'CONFIRMED'" type="button" class="cancel-button"
+                            :disabled="!!cancellingId" @click="cancelMyBooking(booking)">
+                            {{ cancellingId === booking.id ? 'Скасовуємо…' : 'Скасувати запис' }}
+                        </button>
+                    </div>
                 </div>
 
-                <div v-else class="empty-state">
+                <div v-if="!loading && !error && bookings.length === 0" class="empty-state">
                     <div class="empty-icon">
                         <i class="fa-regular fa-calendar"></i>
                     </div>
@@ -71,7 +120,7 @@ const bookings = [
                     </RouterLink>
                 </div>
 
-                <div v-if="bookings.length" class="new-booking-area">
+                <div v-if="!loading && !error && bookings.length" class="new-booking-area">
                     <RouterLink to="/services" class="primary-button">
                         <i class="fa-solid fa-plus"></i>
                         Новий запис
@@ -245,5 +294,32 @@ const bookings = [
     .section-heading h2 {
         font-size: 29px;
     }
+}
+
+.booking-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.cancel-button {
+    padding: 12px 18px;
+    border: 1px solid #bc497c;
+    border-radius: 24px;
+    background: white;
+    color: #97365d;
+    cursor: pointer;
+    align-self: flex-end;
+    font-weight: 600;
+}
+.cancel-button:hover:not(:disabled) { background: #fff0f6; }
+.cancel-button:disabled { opacity: 0.55; cursor: wait; }
+.demo-message.error { background: #fff0f4; color: #9c234e; }
+.retry-button {
+    margin-left: 8px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    background: white;
+    padding: 5px 10px;
+    cursor: pointer;
 }
 </style>

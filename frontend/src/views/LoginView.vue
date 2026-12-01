@@ -1,15 +1,29 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { reactive, ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { signIn } from '../services/auth'
 
-const form = reactive({
-    email: '',
-    password: '',
-})
+const router = useRouter()
+const route = useRoute()
+const form = reactive({ email: '', password: '' })
+const errorMessage = ref('')
+const isSubmitting = ref(false)
+const registered = computed(() => route.query.registered === '1')
 
-const showNotice = ref(false)
-
-function submitLogin() {
-    showNotice.value = true
+async function submitLogin() {
+  if (isSubmitting.value) return
+  errorMessage.value = ''
+  isSubmitting.value = true
+  try {
+    const user = await signIn({ email: form.email, password: form.password })
+    const requested = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    const safeRedirect = requested.startsWith('/') && !requested.startsWith('//')
+    await router.replace(safeRedirect ? requested : (user.role === 'MASTER' ? '/master' : '/my-bookings'))
+  } catch (error) {
+    errorMessage.value = error.message || 'Не вдалося виконати вхід.'
+  } finally {
+    isSubmitting.value = false
+  }
 }
 </script>
 
@@ -24,7 +38,7 @@ function submitLogin() {
                 щоб керувати своїми записами.
             </p>
 
-            <form class="beauty-auth-form" @submit.prevent="submitLogin" @input="showNotice = false">
+            <form class="beauty-auth-form" @submit.prevent="submitLogin" @input="errorMessage = ''">
                 <div class="form-floating auth-field">
                     <input id="login-email" v-model.trim="form.email" type="email" class="form-control"
                         placeholder="Електронна пошта" autocomplete="email" required />
@@ -43,15 +57,14 @@ function submitLogin() {
                     </label>
                 </div>
 
-                <button type="submit" class="auth-submit">
-                    Увійти
+                <button type="submit" class="auth-submit" :disabled="isSubmitting">
+                    {{ isSubmitting ? 'Вхід...' : 'Увійти' }}
                 </button>
 
-                <p v-if="showNotice" class="auth-notice" role="status">
-                    Це демонстраційна форма входу.
-                    Авторизацію через сервер підключимо
-                    під час інтеграції.
+                <p v-if="registered" class="auth-notice" role="status">
+                    Реєстрація успішна. Тепер увійдіть до свого облікового запису.
                 </p>
+                <p v-if="errorMessage" class="auth-error" role="alert">{{ errorMessage }}</p>
             </form>
 
             <div class="auth-footer">

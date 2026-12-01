@@ -1,8 +1,11 @@
-
-
 <script setup>
-import { ref, computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import MasterSchedule from '../components/MasterSchedule.vue'
+import {
+  getMasterServices, createService, updateService, deactivateService, activateService,
+  getMasterBookings, createManualBooking, cancelBooking, getAvailableSlots,
+  getBookingWindow, getMasterProfile, updateMasterProfile,
+} from '../services/api'
 
 const tabs = [
   { id: 'bookings', title: 'Записи', icon: 'fa-solid fa-clipboard-list' },
@@ -15,7 +18,10 @@ const activeTab = ref('bookings')
 const bookings = ref([])
 const services = ref([])
 const profile = ref({ name: '', last_name: '', specialization: '', experience_years: null, about: '' })
+const savedProfile = ref(null)
 const photoPreview = ref('')
+const pendingPhoto = ref(null)
+const removePhotoOnSave = ref(false)
 const photoEditorOpen = ref(false)
 const photoSource = ref('')
 const photoScale = ref(1)
@@ -26,268 +32,323 @@ const cropDragging = ref(false)
 const cropDragStart = ref({ x: 0, y: 0, offsetX: 0, offsetY: 0 })
 const notice = ref('')
 const noticeType = ref('success')
+const loading = ref(true)
+const busy = ref(false)
+const loadingSlots = ref(false)
 const showBookingForm = ref(false)
 const showServiceForm = ref(false)
 const editingServiceId = ref(null)
 const bookingForm = ref({ customer_name: '', customer_phone: '', service: '', date: '', start_time: '' })
 const serviceForm = ref({ name: '', description: '', duration: 60, price: '' })
 const availableSlots = ref([])
-const savedProfile = ref(false)
+const bookingWindow = ref(null)
+let slotsRequest = 0
 
 const confirmedCount = computed(() => bookings.value.filter(item => item.status === 'CONFIRMED').length)
-const activeServices = computed(() => services.value.filter(item => item.is_active !== false))
+const activeServices = computed(() => services.value.filter(item => item.is_active))
 
 const specializationOptions = [
-  'Майстер манікюру',
-  'Майстер педикюру',
-  'Nail-дизайн',
-  'Бровіст',
-  'Лешмейкер',
-  'Візажист',
-  'Перукар',
-  'Колорист',
-  'Косметолог',
-  'Майстер депіляції',
-  'Масажист',
-  'Майстер нарощування вій',
-  'Майстер зачісок',
-  'Інше',
+  'Майстер манікюру', 'Майстер педикюру', 'Nail-дизайн', 'Бровіст',
+  'Лешмейкер', 'Візажист', 'Перукар', 'Колорист', 'Косметолог',
+  'Майстер депіляції', 'Масажист', 'Майстер нарощування вій',
+  'Майстер зачісок', 'Інше',
 ]
-
 const selectedSpecializations = ref([])
 const showSpecializationDropdown = ref(false)
-
-function toggleSpecialization(value) {
-  const index = selectedSpecializations.value.indexOf(value)
-
-  if (index === -1) {
-    selectedSpecializations.value.push(value)
-  } else {
-    selectedSpecializations.value.splice(index, 1)
-  }
-
-  profile.value.specialization = selectedSpecializations.value.join(', ')
-}
-
 
 function showNotice(message, type = 'success') {
   notice.value = message
   noticeType.value = type
 }
+function errorNotice(error, fallback = 'Не вдалося виконати дію.') {
+  showNotice(error?.message || fallback, 'error')
+}
+function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '')
+  if (digits.length === 12 && digits.startsWith('380')) return `+${digits}`
+  if (digits.length === 10 && digits.startsWith('0')) return `+38${digits}`
+  return String(raw || '').trim()
+}
+function normalizeService(item) {
+  return { ...item, duration: item.duration_minutes }
+}
+function normalizeBooking(item) {
+  return {
+    ...item,
+    customerName: item.client_name || item.customer_name || 'Клієнт',
+    customerPhone: item.client_phone || item.customer_phone || '',
+    serviceName: item.service_name || 'Послуга',
+    startTime: String(item.start_time || '').slice(0, 5),
+  }
+}
+async function reloadServices() {
+  const data = await getMasterServices()
+  if (!Array.isArray(data)) throw new Error('Некоректний список послуг від сервера.')
+  services.value = data.map(normalizeService)
+}
+async function reloadBookings() {
+  const data = await getMasterBookings()
+  if (!Array.isArray(data)) throw new Error('Некоректний список записів від сервера.')
+  bookings.value = data.map(normalizeBooking)
+}
+function applyPublicProfile(data) {
+  const fresh = {
+    name: data.name || '', last_name: data.last_name || '',
+    specialization: data.specialization || '', experience_years: data.experience_years ?? null,
+    about: data.about || '', photo_url: data.photo_url || '',
+  }
+  savedProfile.value = { ...fresh }
+  profile.value = { ...fresh }
+  selectedSpecializations.value = fresh.specialization
+    ? fresh.specialization.split(',').map(value => value.trim()).filter(Boolean) : []
+  photoPreview.value = fresh.photo_url
+  pendingPhoto.value = null
+  removePhotoOnSave.value = false
+}
+async function reloadProfile() { applyPublicProfile(await getMasterProfile()) }
 
+onMounted(async () => {
+  loading.value = true
+  const results = await Promise.allSettled([
+    reloadServices(), reloadBookings(), reloadProfile(), getBookingWindow(),
+  ])
+  if (results[3].status === 'fulfilled') bookingWindow.value = results[3].value
+  const failures = results.filter(item => item.status === 'rejected')
+  if (failures.length) {
+    showNotice(failures.map(item => item.reason?.message || 'Помилка завантаження').join(' '), 'error')
+  }
+  loading.value = false
+})
+
+function toggleSpecialization(value) {
+  const index = selectedSpecializations.value.indexOf(value)
+  if (index < 0) selectedSpecializations.value.push(value)
+  else selectedSpecializations.value.splice(index, 1)
+  profile.value.specialization = selectedSpecializations.value.join(', ')
+}
 
 function choosePhoto(event) {
   const file = event.target.files?.[0]
+  event.target.value = ''
   if (!file) return
-
-  if (!file.type.startsWith('image/')) {
-    showNotice('Оберіть файл зображення.', 'error')
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    showNotice('Оберіть JPG, PNG або WebP до 5 МБ.', 'error')
     return
   }
-
-  if (photoSource.value.startsWith('blob:')) {
-    URL.revokeObjectURL(photoSource.value)
-  }
-
+  if (photoSource.value.startsWith('blob:')) URL.revokeObjectURL(photoSource.value)
   photoSource.value = URL.createObjectURL(file)
   photoScale.value = 1
   photoOffsetX.value = 0
   photoOffsetY.value = 0
   photoEditorOpen.value = true
-  event.target.value = ''
 }
-
 function startCropDrag(event) {
   cropDragging.value = true
   cropDragStart.value = {
-    x: event.clientX,
-    y: event.clientY,
-    offsetX: photoOffsetX.value,
-    offsetY: photoOffsetY.value,
+    x: event.clientX, y: event.clientY,
+    offsetX: photoOffsetX.value, offsetY: photoOffsetY.value,
   }
   event.currentTarget.setPointerCapture(event.pointerId)
 }
-
 function moveCrop(event) {
   if (!cropDragging.value) return
-
-  const size = 230
-  const maxOffset = size * (photoScale.value - 1) / 2
+  const maxOffset = 230 * (photoScale.value - 1) / 2
   photoOffsetX.value = Math.min(maxOffset, Math.max(-maxOffset, cropDragStart.value.offsetX + event.clientX - cropDragStart.value.x))
   photoOffsetY.value = Math.min(maxOffset, Math.max(-maxOffset, cropDragStart.value.offsetY + event.clientY - cropDragStart.value.y))
 }
-
 function changePhotoScale(amount) {
   photoScale.value = Math.min(3, Math.max(1, Number((photoScale.value + amount).toFixed(2))))
   const maxOffset = 230 * (photoScale.value - 1) / 2
   photoOffsetX.value = Math.min(maxOffset, Math.max(-maxOffset, photoOffsetX.value))
   photoOffsetY.value = Math.min(maxOffset, Math.max(-maxOffset, photoOffsetY.value))
 }
-
-function stopCropDrag() {
-  cropDragging.value = false
-}
-
+function stopCropDrag() { cropDragging.value = false }
 function cancelPhotoCrop() {
   photoEditorOpen.value = false
-  if (photoSource.value.startsWith('blob:')) {
-    URL.revokeObjectURL(photoSource.value)
-  }
+  if (photoSource.value.startsWith('blob:')) URL.revokeObjectURL(photoSource.value)
   photoSource.value = ''
 }
-
-function applyPhotoCrop() {
+async function applyPhotoCrop() {
   const image = photoImage.value
-
-  if (!image || !image.complete || !image.naturalWidth) {
+  if (!image?.complete || !image.naturalWidth) {
     showNotice('Не вдалося завантажити фотографію.', 'error')
     return
   }
-
   const size = 500
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('2d')
-  if (!context) {
-    showNotice('Не вдалося обробити фотографію.', 'error')
-    return
-  }
-
+  if (!context) { showNotice('Не вдалося обробити фотографію.', 'error'); return }
   canvas.width = size
   canvas.height = size
-
   const baseScale = Math.max(size / image.naturalWidth, size / image.naturalHeight)
   const factor = size / 230
-
   context.translate(size / 2 + photoOffsetX.value * factor, size / 2 + photoOffsetY.value * factor)
   context.scale(photoScale.value, photoScale.value)
-  context.drawImage(
-    image,
-    -image.naturalWidth * baseScale / 2,
-    -image.naturalHeight * baseScale / 2,
-    image.naturalWidth * baseScale,
-    image.naturalHeight * baseScale
-  )
-  photoPreview.value = canvas.toDataURL('image/jpeg', 0.9)
-  cancelPhotoCrop()
-  showNotice('Фотографію оновлено.')
+  context.drawImage(image,
+    -image.naturalWidth * baseScale / 2, -image.naturalHeight * baseScale / 2,
+    image.naturalWidth * baseScale, image.naturalHeight * baseScale)
+  try {
+    const blob = await new Promise((resolve, reject) =>
+      canvas.toBlob(data => data ? resolve(data) : reject(new Error('Не вдалося обробити фото.')), 'image/jpeg', 0.9))
+    pendingPhoto.value = new File([blob], 'master-photo.jpg', { type: 'image/jpeg' })
+    photoPreview.value = canvas.toDataURL('image/jpeg', 0.9)
+    removePhotoOnSave.value = false
+    showNotice('Фото підготовлено. Натисніть «Зберегти зміни».', 'info')
+    cancelPhotoCrop()
+  } catch (error) { errorNotice(error) }
 }
-
 function removePhoto() {
-  if (photoPreview.value.startsWith('blob:')) {
-    URL.revokeObjectURL(photoPreview.value)
-  }
-
+  pendingPhoto.value = null
+  removePhotoOnSave.value = true
   photoPreview.value = ''
-  showNotice('Фотографію видалено з попереднього перегляду.')
+  showNotice('Після збереження фото буде видалено.', 'info')
+}
+function cancelProfileChanges() {
+  cancelPhotoCrop()
+  if (savedProfile.value) applyPublicProfile(savedProfile.value)
+  notice.value = ''
+}
+async function saveProfile() {
+  if (busy.value) return
+  if (!profile.value.name?.trim() || !profile.value.last_name?.trim()) {
+    showNotice("Вкажіть ім'я та прізвище майстра.", 'error')
+    return
+  }
+  busy.value = true
+  try {
+    const payload = {
+      name: profile.value.name.trim(), last_name: profile.value.last_name.trim(),
+      specialization: profile.value.specialization || '',
+      about: profile.value.about || '',
+      experience_years: profile.value.experience_years === '' ? null : profile.value.experience_years,
+    }
+    if (removePhotoOnSave.value) payload.photo = null
+    let body = payload
+    if (pendingPhoto.value) {
+      body = new FormData()
+      Object.entries(payload).forEach(([key, value]) => {
+        if (value !== undefined) body.append(key, value === null ? '' : String(value))
+      })
+      body.append('photo', pendingPhoto.value)
+    }
+    const result = await updateMasterProfile(body)
+    applyPublicProfile(result)
+    showNotice('Профіль збережено в базі даних.')
+  } catch (error) { errorNotice(error) }
+  finally { busy.value = false }
 }
 
 function openBookingForm() {
   showBookingForm.value = !showBookingForm.value
   notice.value = ''
 }
-
-function loadAvailableSlots() {
+async function loadAvailableSlots() {
+  const request = ++slotsRequest
   bookingForm.value.start_time = ''
   availableSlots.value = []
-  if (!bookingForm.value.service || !bookingForm.value.date) return
-  showNotice('Оберіть зручний час для запису.', 'info')
-}
-
-function submitBooking() {
-  if (!bookingForm.value.customer_name.trim() || !bookingForm.value.customer_phone.trim() || !bookingForm.value.service || !bookingForm.value.date || !bookingForm.value.start_time) {
-    showNotice('Заповніть усі поля запису.', 'error')
+  const { service, date } = bookingForm.value
+  if (!service || !date) return
+  if (bookingWindow.value && (date < bookingWindow.value.min_date || date > bookingWindow.value.max_date)) {
+    showNotice(`Дата має бути від ${bookingWindow.value.min_date} до ${bookingWindow.value.max_date}.`, 'error')
     return
   }
-  const selectedService = services.value.find(item => String(item.id) === String(bookingForm.value.service))
-  bookings.value.unshift({
-    id: Date.now(),
-    customerName: bookingForm.value.customer_name,
-    customerPhone: bookingForm.value.customer_phone,
-    serviceName: selectedService?.name || 'Послуга',
-    date: bookingForm.value.date,
-    startTime: bookingForm.value.start_time,
-    status: 'PENDING',
-  })
-  bookingForm.value = { customer_name: '', customer_phone: '', service: '', date: '', start_time: '' }
-  availableSlots.value = []
-  showBookingForm.value = false
-  showNotice('Запис створено.')
+  loadingSlots.value = true
+  try {
+    const result = await getAvailableSlots({ service, date })
+    if (request === slotsRequest) {
+      if (!Array.isArray(result?.slots)) throw new Error('Сервер не повернув доступні години.')
+      availableSlots.value = result.slots
+    }
+  } catch (error) { if (request === slotsRequest) errorNotice(error) }
+  finally { if (request === slotsRequest) loadingSlots.value = false }
 }
-
+async function submitBooking() {
+  if (busy.value) return
+  const form = { ...bookingForm.value }
+  const phone = normalizePhone(form.customer_phone)
+  if (!form.customer_name?.trim() || !/^\+380\d{9}$/.test(phone) ||
+    !form.service || !form.date || !availableSlots.value.includes(form.start_time)) {
+    showNotice('Вкажіть ім’я, український телефон, послугу, дату та доступний час.', 'error')
+    return
+  }
+  busy.value = true
+  try {
+    await createManualBooking({ ...form, customer_phone: phone })
+    await reloadBookings()
+    bookingForm.value = { customer_name: '', customer_phone: '', service: '', date: '', start_time: '' }
+    availableSlots.value = []
+    showBookingForm.value = false
+    showNotice('Ручне бронювання створено в базі даних.')
+  } catch (error) { errorNotice(error); await loadAvailableSlots() }
+  finally { busy.value = false }
+}
 function openNewService() {
   editingServiceId.value = null
   serviceForm.value = { name: '', description: '', duration: 60, price: '' }
   showServiceForm.value = true
   notice.value = ''
 }
-
 function editService(service) {
   editingServiceId.value = service.id
-  serviceForm.value = { name: service.name, description: service.description || '', duration: service.duration, price: service.price }
+  serviceForm.value = {
+    name: service.name, description: service.description || '',
+    duration: service.duration, price: service.price,
+  }
   showServiceForm.value = true
   notice.value = ''
 }
-
-function saveService() {
-  if (!serviceForm.value.name.trim() || Number(serviceForm.value.price) < 0 || !serviceForm.value.duration) {
-    showNotice('Заповніть назву, тривалість і коректну ціну.', 'error')
+async function saveService() {
+  if (busy.value) return
+  const payload = {
+    name: serviceForm.value.name?.trim(),
+    description: serviceForm.value.description || '',
+    duration_minutes: Number(serviceForm.value.duration),
+    price: String(serviceForm.value.price),
+  }
+  if (!payload.name || !Number.isInteger(payload.duration_minutes) ||
+    payload.duration_minutes < 5 || !payload.price || !Number.isFinite(Number(payload.price)) || Number(payload.price) < 0) {
+    showNotice('Вкажіть назву, додатну тривалість та коректну ціну.', 'error')
     return
   }
-  if (editingServiceId.value !== null) {
-    const index = services.value.findIndex(item => item.id === editingServiceId.value)
-    if (index !== -1) services.value[index] = { ...services.value[index], ...serviceForm.value, price: Number(serviceForm.value.price) }
-    showNotice('Послугу оновлено.')
-  } else {
-    services.value.push({ id: Date.now(), ...serviceForm.value, price: Number(serviceForm.value.price), is_active: true })
-    showNotice('Послугу додано.')
-  }
-  showServiceForm.value = false
-  
+  busy.value = true
+  try {
+    if (editingServiceId.value !== null) {
+      await updateService(editingServiceId.value, payload)
+    } else {
+      await createService(payload)
+    }
+    await reloadServices()
+    showServiceForm.value = false
+    showNotice(editingServiceId.value !== null ? 'Послугу оновлено.' : 'Послугу створено.')
+  } catch (error) { errorNotice(error) }
+  finally { busy.value = false }
 }
-
-function deleteService(id) {
-  if (!window.confirm('Видалити цю послугу?')) return
-  services.value = services.value.filter(item => item.id !== id)
-  if (String(bookingForm.value.service) === String(id)) {
-    bookingForm.value.service = ''
-  }
-  showNotice('Послугу видалено.')
+async function toggleServiceActive(service) {
+  if (busy.value) return
+  const active = Boolean(service.is_active)
+  if (active && !window.confirm('Деактивувати послугу? Існуючі записи залишаться.')) return
+  busy.value = true
+  try {
+    if (active) await deactivateService(service.id)
+    else await activateService(service.id)
+    await reloadServices()
+    showNotice(active ? 'Послугу деактивовано.' : 'Послугу активовано.')
+  } catch (error) { errorNotice(error) }
+  finally { busy.value = false }
 }
-
-function saveProfile() {
-  if (!profile.value.name.trim() || !profile.value.last_name.trim()) {
-    showNotice("Вкажіть ім'я та прізвище майстра.", 'error')
-    return
-  }
-  savedProfile.value = true
-  showNotice('Профіль оновлено.')
-}
-
-function cancelProfileChanges() {
-  notice.value = ''
-}
-
 function bookingStatusLabel(status) {
-  const labels = {
-    PENDING: 'Очікує підтвердження',
-    CONFIRMED: 'Підтверджено',
-    CANCELLED: 'Скасовано',
-    REJECTED: 'Відхилено',
-    COMPLETED: 'Завершено',
-  }
-
-  return labels[status] || status || 'Не визначено'
+  return { CONFIRMED: 'Підтверджено', CANCELLED: 'Скасовано' }[status] || status || 'Невідомо'
 }
-
-function changeBookingStatus(booking, status) {
-  booking.status = status
-  showNotice('Статус запису змінено.')
-}
-
-function deleteBooking(id) {
-  if (!window.confirm('Видалити цей запис?')) return
-  bookings.value = bookings.value.filter(item => item.id !== id)
-  showNotice('Запис видалено.')
+async function cancelMasterBooking(booking) {
+  if (busy.value || booking.status === 'CANCELLED') return
+  if (!window.confirm('Скасувати запис клієнта?')) return
+  busy.value = true
+  try {
+    await cancelBooking(booking.id)
+    await reloadBookings()
+    showNotice('Запис скасовано. Час знову доступний для бронювання.')
+  } catch (error) { errorNotice(error) }
+  finally { busy.value = false }
 }
 </script>
 
@@ -324,6 +385,8 @@ function deleteBooking(id) {
           </div>
         </div>
 
+        <p v-if="loading" class="form-message info" role="status">Завантажуємо дані майстра...</p>
+        <div v-if="notice && activeTab === 'schedule'" class="form-message" :class="noticeType" role="status">{{ notice }}</div>
         <div class="dashboard-layout">
           <aside class="dashboard-sidebar">
             <h3>Керування</h3>
@@ -377,10 +440,15 @@ function deleteBooking(id) {
   Спочатку додайте послуги у вкладці «Послуги».
 </p>
 
-                  <label>Дата<input v-model="bookingForm.date" type="date" required @change="loadAvailableSlots"></label>
-                  <label>Час<input v-model="bookingForm.start_time" type="time" required></label>
-                  <p class="helper-text">Вкажіть час початку запису.</p>
-                  <button type="submit" class="add-booking-button">Створити запис</button>
+                  <label>Дата<input v-model="bookingForm.date" type="date" required :min="bookingWindow?.min_date" :max="bookingWindow?.max_date" @change="loadAvailableSlots"></label>
+                  <label>Час
+                    <select v-model="bookingForm.start_time" required :disabled="loadingSlots || !availableSlots.length">
+                      <option value="" disabled>{{ loadingSlots ? 'Завантажуємо години...' : 'Оберіть доступний час' }}</option>
+                      <option v-for="slot in availableSlots" :key="slot" :value="slot">{{ slot }}</option>
+                    </select>
+                  </label>
+                  <p v-if="!loadingSlots && bookingForm.service && bookingForm.date && !availableSlots.length" class="helper-text">Немає вільних годин на цю дату.</p>
+                  <button type="submit" class="add-booking-button" :disabled="busy || loadingSlots">Створити запис</button>
                 </form>
               </div>
               <div v-if="notice" class="form-message" :class="noticeType">{{ notice }}</div>
@@ -388,8 +456,7 @@ function deleteBooking(id) {
                 <article v-for="booking in bookings" :key="booking.id" class="master-service-card">
                   <div><h3>{{ booking.customerName }}</h3><p>{{ booking.customerPhone }} · {{ booking.serviceName }}</p><p>{{ booking.date }} · {{ booking.startTime }}</p><p>Статус: {{ bookingStatusLabel(booking.status) }}</p></div>
                   <div class="card-actions">
-                    <button type="button" class="small-action" @click="changeBookingStatus(booking, 'CONFIRMED')">Підтвердити</button>
-                    <button type="button" class="small-action danger" @click="deleteBooking(booking.id)">Видалити</button>
+                    <button v-if="booking.status === 'CONFIRMED'" type="button" class="small-action danger" :disabled="busy" @click="cancelMasterBooking(booking)">Скасувати запис</button>
                   </div>
                 </article>
               </div>
@@ -406,13 +473,13 @@ function deleteBooking(id) {
                 <label>Опис<textarea v-model.trim="serviceForm.description" rows="3"></textarea></label>
                 <label>Тривалість (хвилин)<input v-model.number="serviceForm.duration" type="number" min="5" step="5" required></label>
                 <label>Ціна (грн)<input v-model.number="serviceForm.price" type="number" min="0" step="1" required></label>
-                <div class="card-actions"><button class="add-booking-button" type="submit">Зберегти послугу</button><button class="small-action" type="button" @click="showServiceForm = false">Скасувати</button></div>
+                <div class="card-actions"><button class="add-booking-button" type="submit" :disabled="busy">Зберегти послугу</button><button class="small-action" type="button" @click="showServiceForm = false">Скасувати</button></div>
               </form>
               <div v-if="notice" class="form-message" :class="noticeType">{{ notice }}</div>
               <div v-if="services.length" class="service-list">
                 <article v-for="service in services" :key="service.id" class="master-service-card">
-                  <div><h3>{{ service.name }}</h3><p>{{ service.description }}</p><p><i class="fa-regular fa-clock"></i> {{ service.duration }} хв</p></div>
-                  <div class="card-actions"><strong>{{ service.price }} грн</strong><button type="button" class="small-action" @click="editService(service)">Редагувати</button><button type="button" class="small-action danger" @click="deleteService(service.id)">Видалити</button></div>
+                  <div><h3>{{ service.name }}</h3><p>{{ service.description }}</p><p><i class="fa-regular fa-clock"></i> {{ service.duration }} хв</p><p v-if="!service.is_active">Неактивна послуга</p></div>
+                  <div class="card-actions"><strong>{{ service.price }} грн</strong><button type="button" class="small-action" :disabled="busy" @click="editService(service)">Редагувати</button><button type="button" class="small-action" :class="{ danger: service.is_active }" :disabled="busy" @click="toggleServiceActive(service)">{{ service.is_active ? 'Деактивувати' : 'Активувати' }}</button></div>
                 </article>
               </div>
               <p v-else class="empty-message">Послуг поки немає. Додай послуги, щоб вони відображалися у списку.</p>
@@ -594,7 +661,7 @@ function deleteBooking(id) {
                 </div>
                 <div v-if="notice" class="form-message" :class="noticeType">{{ notice }}</div>
                 <div class="card-actions profile-actions">
-                  <button type="submit" class="add-booking-button">Зберегти зміни</button>
+                  <button type="submit" class="add-booking-button" :disabled="busy">Зберегти зміни</button>
                   <button type="button" class="small-action" @click="cancelProfileChanges">Скасувати</button>
                 </div>
               </form>

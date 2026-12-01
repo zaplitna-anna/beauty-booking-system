@@ -1,12 +1,31 @@
 <script setup>
-const master = {
-    name: "Ім'я майстра",
-    specialization: 'Майстер краси',
-    description:
-        'Тут буде коротка розповідь про майстра, ' +
-        'його підхід до роботи та послуги, які він пропонує.',
-    photo: '',
+import { onMounted, ref, computed } from 'vue'
+import { getMasterProfile } from '../services/api'
+
+const master = ref(null)
+const loading = ref(true)
+const error = ref('')
+
+const fullName = computed(() =>
+    [master.value?.name, master.value?.last_name].filter(Boolean).join(' ')
+)
+
+async function loadProfile() {
+    loading.value = true
+    error.value = ''
+    try {
+        master.value = await getMasterProfile()
+    } catch (err) {
+        master.value = null
+        if (err.status !== 404) {
+            error.value = err.message || 'Не вдалося завантажити профіль майстра.'
+        }
+    } finally {
+        loading.value = false
+    }
 }
+
+onMounted(loadProfile)
 </script>
 
 <template>
@@ -15,7 +34,7 @@ const master = {
             <div class="about-layout">
 
                 <div class="about-photo-wrapper">
-                    <img v-if="master.photo" :src="master.photo" :alt="`Фото: ${master.name}`" class="master-photo" />
+                    <img v-if="master?.photo_url" :src="master.photo_url" :alt="`Фото: ${fullName || 'майстер'}`" class="master-photo" />
 
                     <div v-else class="photo-placeholder">
                         <i class="fa-regular fa-user"></i>
@@ -33,15 +52,24 @@ const master = {
                         <span>з турботи</span>
                     </h2>
 
-                    <h3>{{ master.name }}</h3>
+                    <p v-if="loading" class="profile-status" role="status">Завантажуємо профіль майстра…</p>
+                    <p v-else-if="error" class="profile-status" role="alert">
+                        {{ error }}
+                        <button type="button" class="profile-retry" @click="loadProfile">Повторити</button>
+                    </p>
+                    <h3 v-else-if="master">{{ fullName }}</h3>
+                    <p v-else class="profile-status">Профіль майстра поки не налаштований.</p>
 
-                    <p class="specialization">
+                    <p v-if="master?.specialization" class="specialization">
                         <i class="fa-solid fa-sparkles"></i>
                         {{ master.specialization }}
                     </p>
 
-                    <p class="description">
-                        {{ master.description }}
+                    <p v-if="master?.about" class="description">
+                        {{ master.about }}
+                    </p>
+                    <p v-if="master && master.experience_years != null" class="description">
+                        Досвід роботи: {{ master.experience_years }} р.
                     </p>
 
                     <p class="about-message">
@@ -61,6 +89,20 @@ const master = {
 </template>
 
 <style scoped>
+.profile-status {
+    color: #876F7C;
+    margin: 12px 0;
+}
+.profile-retry {
+    margin-left: 10px;
+    border: 1px solid #b9829a;
+    background: white;
+    color: #795466;
+    border-radius: 18px;
+    padding: 7px 13px;
+    cursor: pointer;
+}
+
 
 .about-section {
     padding: 65px 0;

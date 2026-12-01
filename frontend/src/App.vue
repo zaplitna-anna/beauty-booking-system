@@ -1,5 +1,24 @@
 <script setup>
-import { RouterLink, RouterView } from 'vue-router'
+import { onMounted, ref } from 'vue'
+import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { currentUser, loadCurrentUser, signOut } from './services/auth'
+
+const router = useRouter()
+const logoutMessage = ref('')
+
+onMounted(async () => {
+  try { await loadCurrentUser() } catch { }
+})
+
+async function handleLogout() {
+  logoutMessage.value = ''
+  try {
+    await signOut()
+  } catch {
+    logoutMessage.value = 'Вихід на цьому пристрої виконано, але сервер не підтвердив завершення сеансу.'
+  }
+  await router.replace('/')
+}
 </script>
 
 <template>
@@ -20,15 +39,29 @@ import { RouterLink, RouterView } from 'vue-router'
         </nav>
 
         <div class="account-actions">
-          <RouterLink to="/login" class="btn btn-outline-primary rounded-pill px-4">
-            Вхід
-          </RouterLink>
-          <RouterLink to="/register" class="btn btn-primary rounded-pill px-4">
-            Реєстрація
-          </RouterLink>
+          <template v-if="currentUser">
+            <RouterLink :to="currentUser.role === 'MASTER' ? '/master' : '/my-bookings'"
+                        class="btn btn-outline-primary rounded-pill px-3">
+              {{ currentUser.role === 'MASTER' ? 'Кабінет майстра' : 'Мої записи' }}
+            </RouterLink>
+            <span class="account-name">{{ currentUser.name }}</span>
+            <button type="button" class="btn btn-primary rounded-pill px-3" @click="handleLogout">
+              Вийти
+            </button>
+          </template>
+          <template v-else>
+            <RouterLink to="/login" class="btn btn-outline-primary rounded-pill px-4">
+              Вхід
+            </RouterLink>
+            <RouterLink to="/register" class="btn btn-primary rounded-pill px-4">
+              Реєстрація
+            </RouterLink>
+          </template>
         </div>
       </div>
     </header>
+
+    <p v-if="logoutMessage" class="text-center text-danger mt-2" role="status">{{ logoutMessage }}</p>
 
     <main class="page-content">
       <RouterView />

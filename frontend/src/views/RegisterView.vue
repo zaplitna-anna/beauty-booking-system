@@ -1,5 +1,9 @@
 <script setup>
 import { reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { registerClient } from '../services/api'
+
+const router = useRouter()
 
 const form = reactive({
     name: '',
@@ -11,7 +15,7 @@ const form = reactive({
 
 const confirmPassword = ref('')
 const errorMessage = ref('')
-const showNotice = ref(false)
+const isSubmitting = ref(false)
 
 function formatPhone(value) {
     let digits = value.replace(/\D/g, '')
@@ -58,10 +62,10 @@ function updatePhone(event) {
 
 function resetFeedback() {
     errorMessage.value = ''
-    showNotice.value = false
 }
 
-function submitRegistration() {
+async function submitRegistration() {
+    if (isSubmitting.value) return
     errorMessage.value = ''
 
     if (form.password !== confirmPassword.value) {
@@ -69,7 +73,27 @@ function submitRegistration() {
         return
     }
 
-    showNotice.value = true
+    const phone = form.phone.replace(/[\s()-]/g, '')
+    if (!/^\+380\d{9}$/.test(phone)) {
+        errorMessage.value = 'Введіть номер телефону у форматі +380XXXXXXXXX.'
+        return
+    }
+
+    isSubmitting.value = true
+    try {
+        await registerClient({
+            name: form.name,
+            last_name: form.last_name,
+            phone,
+            email: form.email,
+            password: form.password,
+        })
+        await router.replace({ name: 'login', query: { registered: '1' } })
+    } catch (error) {
+        errorMessage.value = error.message || 'Не вдалося створити обліковий запис.'
+    } finally {
+        isSubmitting.value = false
+    }
 }
 </script>
 
@@ -80,8 +104,7 @@ function submitRegistration() {
             <h1 class="auth-title">Створи свій акаунт</h1>
 
             <p class="auth-description">
-                Зареєструйся, щоб у майбутньому
-                записуватися на процедури онлайн
+                Зареєструйся, щоб записуватися на процедури онлайн
                 та переглядати свої бронювання.
             </p>
 
@@ -149,15 +172,11 @@ function submitRegistration() {
                     {{ errorMessage }}
                 </p>
 
-                <button type="submit" class="auth-submit">
-                    Зареєструватися
+                <button type="submit" class="auth-submit" :disabled="isSubmitting">
+                    {{ isSubmitting ? 'Створення акаунта...' : 'Зареєструватися' }}
                 </button>
 
-                <p v-if="showNotice" class="auth-notice" role="status">
-                    Форму заповнено правильно.
-                    Це демонстраційна реєстрація:
-                    обліковий запис ще не створено.
-                </p>
+
             </form>
 
             <div class="auth-footer">

@@ -1,33 +1,31 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import AboutMaster from '../components/AboutMaster.vue'
+import { getServices } from '../services/api'
 
-const services = ref([
-    {
-        id: 1,
-        name: 'Манікюр',
-        description: 'Догляд за нігтями, акуратна форма та красиве покриття.',
-        duration: 60,
-        price: 500,
-        icon: 'fa-solid fa-hand-sparkles',
-    },
-    {
-        id: 2,
-        name: 'Педикюр',
-        description: 'Професійний догляд для краси та комфорту ваших ніг.',
-        duration: 90,
-        price: 700,
-        icon: 'fa-solid fa-spa',
-    },
-    {
-        id: 3,
-        name: 'Оформлення брів',
-        description: 'Корекція форми та фарбування для виразного погляду.',
-        duration: 45,
-        price: 350,
-        icon: 'fa-solid fa-wand-magic-sparkles',
-    },
-])
+const services = ref([])
+const loading = ref(true)
+const error = ref('')
+
+const formatPrice = (value) =>
+    `${Number(value).toLocaleString('uk-UA', { maximumFractionDigits: 2 })} грн`
+
+async function loadServices() {
+    loading.value = true
+    error.value = ''
+    try {
+        const result = await getServices()
+        if (!Array.isArray(result)) throw new Error('Сервер повернув невірний список послуг.')
+        services.value = result.slice(0, 3)
+    } catch (err) {
+        services.value = []
+        error.value = err.message || 'Не вдалося завантажити послуги.'
+    } finally {
+        loading.value = false
+    }
+}
+
+onMounted(loadServices)
 
 const steps = [
     {
@@ -54,17 +52,25 @@ const steps = [
         <section class="services-section">
             <div class="container">
                 <div class="section-heading">
-                    <h2>Популярні послуги</h2>
+                    <h2>Послуги майстра</h2>
                     <p>
                         Обирай те, що допоможе тобі
                         почуватися ще впевненіше.
                     </p>
                 </div>
 
-                <div class="services-grid">
+                <p v-if="loading" class="catalog-status" role="status">Завантажуємо послуги…</p>
+                <p v-else-if="error" class="catalog-status" role="alert">
+                    {{ error }}
+                    <button type="button" class="catalog-retry" @click="loadServices">Повторити</button>
+                </p>
+                <p v-else-if="services.length === 0" class="catalog-status">
+                    Майстер поки не додав послуг. Вони з'являться тут після налаштування.
+                </p>
+                <div v-else class="services-grid">
                     <article v-for="service in services" :key="service.id" class="beauty-card">
                         <div class="service-icon">
-                            <i :class="service.icon"></i>
+                            <i class="fa-solid fa-spa" aria-hidden="true"></i>
                         </div>
 
                         <h3>{{ service.name }}</h3>
@@ -75,10 +81,10 @@ const steps = [
                         <div class="service-details">
                             <span>
                                 <i class="fa-regular fa-clock"></i>
-                                {{ service.duration }} хв
+                                {{ service.duration_minutes }} хв
                             </span>
 
-                            <strong>{{ service.price }} грн</strong>
+                            <strong>{{ formatPrice(service.price) }}</strong>
                         </div>
 
                     </article>
@@ -117,6 +123,22 @@ const steps = [
 </template>
 
 <style scoped>
+.catalog-status {
+    margin: 20px 0;
+    padding: 18px;
+    text-align: center;
+    color: #795466;
+}
+.catalog-retry {
+    margin-left: 10px;
+    border: 1px solid #b9829a;
+    background: white;
+    color: #795466;
+    border-radius: 18px;
+    padding: 7px 13px;
+    cursor: pointer;
+}
+
 .home-page {
     color: var(--dark-color);
 }

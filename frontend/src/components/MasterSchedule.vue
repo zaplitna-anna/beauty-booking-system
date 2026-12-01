@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, nextTick } from 'vue'
 
 const weeklySchedule = [
     {
@@ -38,6 +38,7 @@ const today = [
 ].join('-')
 
 const selectedDate = ref(today)
+const dateEditor = ref(null)
 const intervals = ref([])
 const isDayOff = ref(false)
 const errorMessage = ref('')
@@ -166,9 +167,16 @@ function resetDateSchedule() {
     successMessage.value = 'Відновлено звичайний графік цього дня.'
 }
 
-function chooseSavedDate(date) {
+async function chooseSavedDate(date) {
     selectedDate.value = date
     loadDateSchedule()
+
+    await nextTick()
+
+    dateEditor.value?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center'
+    })
 }
 
 loadDateSchedule()
@@ -197,7 +205,7 @@ loadDateSchedule()
             </div>
         </div>
 
-        <div class="schedule-block">
+        <div ref="dateEditor" class="schedule-block">
             <h3>Налаштувати конкретну дату</h3>
 
             <p class="hint">
@@ -283,11 +291,6 @@ loadDateSchedule()
             </div>
         </div>
 
-        <p class="demo-message">
-            Це демонстраційне налаштування для ЛР №4.
-            Зміни зберігаються тільки в пам'яті сторінки
-            та зникнуть після її перезавантаження.
-        </p>
     </section>
 </template>
 
@@ -478,14 +481,6 @@ loadDateSchedule()
     color: #287345;
 }
 
-.demo-message {
-    margin: 25px 0 0;
-    padding: 15px;
-    background: #f9eef6;
-    border-radius: 10px;
-    color: #76556c;
-    font-size: 13px;
-}
 
 @media (max-width: 576px) {
     .schedule-block {

@@ -316,7 +316,7 @@ async function submitBooking() {
     bookingForm.value = { customer_name: '', customer_phone: '', service: '', date: '', start_time: '' }
     availableSlots.value = []
     showBookingForm.value = false
-    showNotice('Ручне бронювання створено в базі даних.')
+    showNotice('Запис успішно створено!')
   } catch (error) { errorNotice(error); await loadAvailableSlots() }
   finally { busy.value = false }
 }

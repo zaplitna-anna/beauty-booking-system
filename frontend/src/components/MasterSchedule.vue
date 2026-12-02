@@ -144,7 +144,7 @@ async function saveDateSchedule() {
         if (isDayOff.value) await setDateDayOff(selectedDate.value)
         else await saveDateWorkHours(selectedDate.value, normalized)
         await loadDateSchedule()
-        successMessage.value = 'Графік для дати збережено в базі даних.'
+        successMessage.value = 'Графік успішно збережено!'
     } catch (error) { errorMessage.value = error.message || 'Не вдалося зберегти дату.' }
     finally { busy.value = false }
 }

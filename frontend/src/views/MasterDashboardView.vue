@@ -233,7 +233,7 @@ async function saveProfile() {
     }
     const result = await updateMasterProfile(body)
     applyPublicProfile(result)
-    showNotice('Профіль збережено в базі даних.')
+    showNotice('showNotice('Профіль успішно збережено!')')
   } catch (error) { errorNotice(error) }
   finally { busy.value = false }
 }

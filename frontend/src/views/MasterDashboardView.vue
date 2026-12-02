@@ -262,6 +262,44 @@ async function loadAvailableSlots() {
   } catch (error) { if (request === slotsRequest) errorNotice(error) }
   finally { if (request === slotsRequest) loadingSlots.value = false }
 }
+function formatBookingPhone(value) {
+  let digits = String(value || '').replace(/\D/g, '')
+
+  if (digits.startsWith('380')) {
+    digits = digits.slice(3)
+  } else if (digits.startsWith('0')) {
+    digits = digits.slice(1)
+  }
+
+  digits = digits.slice(0, 9)
+
+  let result = '+380'
+
+  if (digits.length > 0) {
+    result += ` (${digits.slice(0, 2)}`
+  }
+  if (digits.length >= 2) {
+    result += ')'
+  }
+  if (digits.length > 2) {
+    result += ` ${digits.slice(2, 5)}`
+  }
+  if (digits.length > 5) {
+    result += `-${digits.slice(5, 7)}`
+  }
+  if (digits.length > 7) {
+    result += `-${digits.slice(7, 9)}`
+  }
+
+  return result
+}
+
+function updateBookingPhone(event) {
+  const formatted = formatBookingPhone(event.target.value)
+  event.target.value = formatted
+  bookingForm.value.customer_phone =
+    '+' + formatted.replace(/\D/g, '')
+}
 async function submitBooking() {
   if (busy.value) return
   const form = { ...bookingForm.value }
@@ -422,10 +460,13 @@ async function cancelMasterBooking(booking) {
                   <label>Ім'я клієнта<input v-model.trim="bookingForm.customer_name" required maxlength="150"></label>
                   <label>
                     Номер телефону
-                    <input v-model.trim="bookingForm.customer_phone" type="tel" inputmode="tel" required minlength="13"
-                      maxlength="13" pattern="\+380[0-9]{9}" placeholder="+380XXXXXXXXX"
-                      title="Введіть номер у форматі +380XXXXXXXXX" />
+                    <input :value="bookingForm.customer_phone
+                      ? formatBookingPhone(bookingForm.customer_phone)
+                      : ''" @input="updateBookingPhone" type="tel" inputmode="tel" required
+                      pattern="\+380 \([0-9]{2}\) [0-9]{3}-[0-9]{2}-[0-9]{2}" placeholder="+380 (XX) XXX-XX-XX"
+                      title="Введіть номер у форматі +380 (XX) XXX-XX-XX" autocomplete="tel" />
                   </label>
+
                  
 <label>
   Послуга

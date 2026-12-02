@@ -420,8 +420,13 @@ async function cancelMasterBooking(booking) {
                 <form v-if="showBookingForm" class="booking-form" @submit.prevent="submitBooking">
                   <h3>Новий запис</h3>
                   <label>Ім'я клієнта<input v-model.trim="bookingForm.customer_name" required maxlength="150"></label>
-                  <label>Номер телефону<input v-model.trim="bookingForm.customer_phone" type="tel" required placeholder="+380XXXXXXXXX"></label>
-                  
+                  <label>
+                    Номер телефону
+                    <input v-model.trim="bookingForm.customer_phone" type="tel" inputmode="tel" required minlength="13"
+                      maxlength="13" pattern="\+380[0-9]{9}" placeholder="+380XXXXXXXXX"
+                      title="Введіть номер у форматі +380XXXXXXXXX" />
+                  </label>
+                 
 <label>
   Послуга
   <select v-model="bookingForm.service" required @change="loadAvailableSlots">

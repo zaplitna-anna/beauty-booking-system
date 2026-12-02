@@ -1,13 +1,13 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
-  getWeeklySchedule, saveWeeklyScheduleDay,
-  getMasterSchedule, saveDateWorkHours, setDateDayOff, resetDateSchedule,
+    getWeeklySchedule, saveWeeklyScheduleDay,
+    getMasterSchedule, saveDateWorkHours, setDateDayOff, resetDateSchedule,
 } from '../services/api'
 
 const dayNames = ['Понеділок', 'Вівторок', 'Середа', 'Четвер', "П'ятниця", 'Субота', 'Неділя']
 const weeklySchedule = ref(dayNames.map((day, weekday) => ({
-  day, weekday, is_configured: false, intervals: [],
+    day, weekday, is_configured: false, intervals: [],
 })))
 const editWeekday = ref(null)
 const weeklyEditIntervals = ref([])
@@ -26,146 +26,146 @@ const effectiveSource = ref('unset')
 let latestDateRequest = 0
 
 function getWeekdayIndex(date) {
-  const day = new Date(`${date}T12:00:00`).getDay()
-  return (day + 6) % 7
+    const day = new Date(`${date}T12:00:00`).getDay()
+    return (day + 6) % 7
 }
 const selectedWeekday = computed(() => selectedDate.value
-  ? dayNames[getWeekdayIndex(selectedDate.value)] : '')
+    ? dayNames[getWeekdayIndex(selectedDate.value)] : '')
 const hasOverride = computed(() => effectiveSource.value === 'date')
 const savedDates = computed(() => Object.keys(dateOverrides).sort())
 function formatDate(date) {
-  return new Date(`${date}T12:00:00`).toLocaleDateString('uk-UA')
+    return new Date(`${date}T12:00:00`).toLocaleDateString('uk-UA')
 }
 function formatIntervals(items) {
-  if (!items?.length) return 'Вихідний'
-  return items.map(item => `${item.start}–${item.end}`).join(', ')
+    if (!items?.length) return 'Вихідний'
+    return items.map(item => `${item.start}–${item.end}`).join(', ')
 }
 function fromApiIntervals(items) {
-  return (items || []).map(item => ({
-    start: String(item.start_time).slice(0, 5), end: String(item.end_time).slice(0, 5),
-  }))
+    return (items || []).map(item => ({
+        start: String(item.start_time).slice(0, 5), end: String(item.end_time).slice(0, 5),
+    }))
 }
 function toApiIntervals(items) {
-  const sorted = items.map(item => ({ ...item })).sort((a,b) => a.start.localeCompare(b.start))
-  for (let i = 0; i < sorted.length; i++) {
-    const item = sorted[i]
-    if (!item.start || !item.end || item.start >= item.end || (i && item.start < sorted[i - 1].end)) {
-      throw new Error('Перевірте години: інтервали не повинні перетинатися.')
+    const sorted = items.map(item => ({ ...item })).sort((a, b) => a.start.localeCompare(b.start))
+    for (let i = 0; i < sorted.length; i++) {
+        const item = sorted[i]
+        if (!item.start || !item.end || item.start >= item.end || (i && item.start < sorted[i - 1].end)) {
+            throw new Error('Перевірте години: інтервали не повинні перетинатися.')
+        }
     }
-  }
-  return sorted.map(item => ({ start_time: item.start, end_time: item.end }))
+    return sorted.map(item => ({ start_time: item.start, end_time: item.end }))
 }
 async function refreshWeekly() {
-  const result = await getWeeklySchedule()
-  if (!Array.isArray(result) || result.length !== 7) throw new Error('Сервер повернув некоректний тижневий графік.')
-  weeklySchedule.value = result.map((item, weekday) => ({
-    weekday, day: item.weekday_name || dayNames[weekday], is_configured: item.is_configured,
-    intervals: fromApiIntervals(item.intervals),
-  }))
+    const result = await getWeeklySchedule()
+    if (!Array.isArray(result) || result.length !== 7) throw new Error('Сервер повернув некоректний тижневий графік.')
+    weeklySchedule.value = result.map((item, weekday) => ({
+        weekday, day: item.weekday_name || dayNames[weekday], is_configured: item.is_configured,
+        intervals: fromApiIntervals(item.intervals),
+    }))
 }
 async function loadDateSchedule() {
-  const requestId = ++latestDateRequest
-  errorMessage.value = ''
-  successMessage.value = ''
-  if (!selectedDate.value) { intervals.value = []; return }
-  try {
-    const result = await getMasterSchedule(selectedDate.value)
-    if (requestId !== latestDateRequest) return
-    effectiveSource.value = result.source
-    intervals.value = fromApiIntervals(result.intervals)
-    isDayOff.value = Boolean(result.is_day_off)
-    if (result.source === 'date') dateOverrides[selectedDate.value] = intervals.value.map(item => ({ ...item }))
-    else delete dateOverrides[selectedDate.value]
-  } catch (error) {
-    if (requestId === latestDateRequest) errorMessage.value = error.message || 'Не вдалося отримати графік.'
-  }
+    const requestId = ++latestDateRequest
+    errorMessage.value = ''
+    successMessage.value = ''
+    if (!selectedDate.value) { intervals.value = []; return }
+    try {
+        const result = await getMasterSchedule(selectedDate.value)
+        if (requestId !== latestDateRequest) return
+        effectiveSource.value = result.source
+        intervals.value = fromApiIntervals(result.intervals)
+        isDayOff.value = Boolean(result.is_day_off)
+        if (result.source === 'date') dateOverrides[selectedDate.value] = intervals.value.map(item => ({ ...item }))
+        else delete dateOverrides[selectedDate.value]
+    } catch (error) {
+        if (requestId === latestDateRequest) errorMessage.value = error.message || 'Не вдалося отримати графік.'
+    }
 }
 onMounted(async () => {
-  loading.value = true
-  try { await refreshWeekly(); await loadDateSchedule() }
-  catch (error) { errorMessage.value = error.message || 'Не вдалося завантажити графік.' }
-  finally { loading.value = false }
+    loading.value = true
+    try { await refreshWeekly(); await loadDateSchedule() }
+    catch (error) { errorMessage.value = error.message || 'Не вдалося завантажити графік.' }
+    finally { loading.value = false }
 })
 function startWeeklyEdit(index) {
-  editWeekday.value = index
-  weeklyEditIntervals.value = weeklySchedule.value[index].intervals.map(item => ({ ...item }))
-  errorMessage.value = ''
-  successMessage.value = ''
+    editWeekday.value = index
+    weeklyEditIntervals.value = weeklySchedule.value[index].intervals.map(item => ({ ...item }))
+    errorMessage.value = ''
+    successMessage.value = ''
 }
 function addWeeklyInterval() { weeklyEditIntervals.value.push({ start: '', end: '' }) }
 function removeWeeklyInterval(index) { weeklyEditIntervals.value.splice(index, 1) }
 async function saveWeeklyDay(index) {
-  if (busy.value) return
-  errorMessage.value = ''
-  successMessage.value = ''
-  let normalized
-  try { normalized = toApiIntervals(weeklyEditIntervals.value) }
-  catch (error) { errorMessage.value = error.message; return }
-  busy.value = true
-  try {
-    await saveWeeklyScheduleDay(index, normalized)
-    await refreshWeekly()
-    editWeekday.value = null
-    await loadDateSchedule()
-    successMessage.value = 'Тижневий графік збережено.'
-  } catch (error) { errorMessage.value = error.message || 'Не вдалося зберегти графік.' }
-  finally { busy.value = false }
+    if (busy.value) return
+    errorMessage.value = ''
+    successMessage.value = ''
+    let normalized
+    try { normalized = toApiIntervals(weeklyEditIntervals.value) }
+    catch (error) { errorMessage.value = error.message; return }
+    busy.value = true
+    try {
+        await saveWeeklyScheduleDay(index, normalized)
+        await refreshWeekly()
+        editWeekday.value = null
+        await loadDateSchedule()
+        successMessage.value = 'Тижневий графік збережено.'
+    } catch (error) { errorMessage.value = error.message || 'Не вдалося зберегти графік.' }
+    finally { busy.value = false }
 }
 function addInterval() {
-  isDayOff.value = false
-  intervals.value.push({ start: '', end: '' })
-  errorMessage.value = ''
-  successMessage.value = ''
+    isDayOff.value = false
+    intervals.value.push({ start: '', end: '' })
+    errorMessage.value = ''
+    successMessage.value = ''
 }
 function removeInterval(index) {
-  intervals.value.splice(index, 1)
-  errorMessage.value = ''
-  successMessage.value = ''
+    intervals.value.splice(index, 1)
+    errorMessage.value = ''
+    successMessage.value = ''
 }
 async function saveDateSchedule() {
-  if (busy.value) return
-  errorMessage.value = ''
-  successMessage.value = ''
-  if (!selectedDate.value || selectedDate.value < today) {
-    errorMessage.value = 'Оберіть сьогоднішню або майбутню дату.'
-    return
-  }
-  let normalized = []
-  if (!isDayOff.value) {
-    if (!intervals.value.length) {
-      errorMessage.value = 'Додайте інтервал або позначте день вихідним.'
-      return
+    if (busy.value) return
+    errorMessage.value = ''
+    successMessage.value = ''
+    if (!selectedDate.value || selectedDate.value < today) {
+        errorMessage.value = 'Оберіть сьогоднішню або майбутню дату.'
+        return
     }
-    try { normalized = toApiIntervals(intervals.value) }
-    catch (error) { errorMessage.value = error.message; return }
-  }
-  busy.value = true
-  try {
-    if (isDayOff.value) await setDateDayOff(selectedDate.value)
-    else await saveDateWorkHours(selectedDate.value, normalized)
-    await loadDateSchedule()
-    successMessage.value = 'Графік для дати збережено в базі даних.'
-  } catch (error) { errorMessage.value = error.message || 'Не вдалося зберегти дату.' }
-  finally { busy.value = false }
+    let normalized = []
+    if (!isDayOff.value) {
+        if (!intervals.value.length) {
+            errorMessage.value = 'Додайте інтервал або позначте день вихідним.'
+            return
+        }
+        try { normalized = toApiIntervals(intervals.value) }
+        catch (error) { errorMessage.value = error.message; return }
+    }
+    busy.value = true
+    try {
+        if (isDayOff.value) await setDateDayOff(selectedDate.value)
+        else await saveDateWorkHours(selectedDate.value, normalized)
+        await loadDateSchedule()
+        successMessage.value = 'Графік для дати збережено в базі даних.'
+    } catch (error) { errorMessage.value = error.message || 'Не вдалося зберегти дату.' }
+    finally { busy.value = false }
 }
 async function resetDateScheduleForSelectedDate() {
-  if (busy.value || !hasOverride.value) return
-  errorMessage.value = ''
-  successMessage.value = ''
-  busy.value = true
-  try {
-    await resetDateSchedule(selectedDate.value)
-    delete dateOverrides[selectedDate.value]
-    await loadDateSchedule()
-    successMessage.value = 'Відновлено тижневий графік для цієї дати.'
-  } catch (error) { errorMessage.value = error.message || 'Не вдалося скинути зміну.' }
-  finally { busy.value = false }
+    if (busy.value || !hasOverride.value) return
+    errorMessage.value = ''
+    successMessage.value = ''
+    busy.value = true
+    try {
+        await resetDateSchedule(selectedDate.value)
+        delete dateOverrides[selectedDate.value]
+        await loadDateSchedule()
+        successMessage.value = 'Відновлено тижневий графік для цієї дати.'
+    } catch (error) { errorMessage.value = error.message || 'Не вдалося скинути зміну.' }
+    finally { busy.value = false }
 }
 async function chooseSavedDate(date) {
-  selectedDate.value = date
-  await loadDateSchedule()
-  await nextTick()
-  dateEditor.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    selectedDate.value = date
+    await loadDateSchedule()
+    await nextTick()
+    dateEditor.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
 </script>
 
@@ -186,19 +186,25 @@ async function chooseSavedDate(date) {
 
             <p v-if="loading" class="hint">Завантажуємо графік з сервера...</p>
             <div class="weekly-list">
-                <div v-for="item in weeklySchedule" :key="item.weekday" class="weekly-row" style="flex-wrap: wrap; gap: 12px;">
+                <div v-for="item in weeklySchedule" :key="item.weekday" class="weekly-row"
+                    style="flex-wrap: wrap; gap: 12px;">
                     <strong>{{ item.day }}</strong>
                     <span>{{ item.is_configured ? formatIntervals(item.intervals) : 'Не налаштовано' }}</span>
-                    <button type="button" class="outline-button" :disabled="busy" @click="startWeeklyEdit(item.weekday)">Змінити</button>
+                    <button type="button" class="outline-button" :disabled="busy"
+                        @click="startWeeklyEdit(item.weekday)">Змінити</button>
                     <div v-if="editWeekday === item.weekday" style="width: 100%; display: grid; gap: 12px;">
                         <div v-for="(interval, index) in weeklyEditIntervals" :key="index" class="interval-row">
                             <label>Початок <input v-model="interval.start" type="time" /></label>
                             <label>Кінець <input v-model="interval.end" type="time" /></label>
-                            <button type="button" class="remove-button" @click="removeWeeklyInterval(index)" :aria-label="`Видалити інтервал ${index + 1}`"><i class="fa-solid fa-trash"></i></button>
+                            <button type="button" class="remove-button" @click="removeWeeklyInterval(index)"
+                                :aria-label="`Видалити інтервал ${index + 1}`"><i
+                                    class="fa-solid fa-trash"></i></button>
                         </div>
                         <div class="schedule-actions">
-                            <button type="button" class="outline-button" @click="addWeeklyInterval">Додати інтервал</button>
-                            <button type="button" class="save-button" :disabled="busy" @click="saveWeeklyDay(item.weekday)">Зберегти день</button>
+                            <button type="button" class="outline-button" @click="addWeeklyInterval">Додати
+                                інтервал</button>
+                            <button type="button" class="save-button" :disabled="busy"
+                                @click="saveWeeklyDay(item.weekday)">Зберегти день</button>
                             <button type="button" class="outline-button" @click="editWeekday = null">Скасувати</button>
                         </div>
                         <p class="hint">Порожній список інтервалів — регулярний вихідний.</p>
@@ -273,7 +279,8 @@ async function chooseSavedDate(date) {
                     Зберегти графік дати
                 </button>
 
-                <button v-if="hasOverride" type="button" class="outline-button" @click="resetDateScheduleForSelectedDate" :disabled="busy">
+                <button v-if="hasOverride" type="button" class="outline-button"
+                    @click="resetDateScheduleForSelectedDate" :disabled="busy">
                     Відновити звичайний графік
                 </button>
             </div>
@@ -281,7 +288,7 @@ async function chooseSavedDate(date) {
 
         <div v-if="savedDates.length" class="schedule-block">
             <h3>Переглянуті або змінені дати</h3>
-            <p class="hint">Відображаються дати, які відкривали в цьому сеансі; повний список винятків Backend поки не повертає.</p>
+            <p class="hint">Дати, які ви переглядали або змінювали під час поточного сеансу.</p>
 
             <div v-for="date in savedDates" :key="date" class="override-row">
                 <div>

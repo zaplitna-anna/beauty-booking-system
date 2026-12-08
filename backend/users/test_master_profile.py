@@ -17,7 +17,6 @@ PROFILE_URL = "/api/users/master-profile/"
 
 
 def make_png(filename="master.png", *, oversized=False):
-    """Справжнє PNG-зображення для перевірки завантаження."""
     buffer = io.BytesIO()
     Image.new("RGB", (16, 16), color=(100, 50, 150)).save(buffer, format="PNG")
     data = buffer.getvalue()

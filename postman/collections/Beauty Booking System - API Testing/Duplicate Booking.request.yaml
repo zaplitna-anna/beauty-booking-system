@@ -1,0 +1,18 @@
+$kind: http-request
+description: ""
+url: http://127.0.0.1:8000/api/bookings/create/
+method: POST
+headers:
+  Authorization: Token b84d26190919e6d3884306afd9a065602c0fd35b
+body:
+  type: json
+  content: "{\r
+
+    \    \"service\": \"ba6b104c-33a4-4c8e-9630-b5661cb281bc\",\r
+
+    \    \"date\": \"2026-12-09\",\r
+
+    \    \"start_time\": \"10:00\"\r
+
+    }"
+order: 15000

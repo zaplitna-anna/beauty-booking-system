@@ -1,0 +1,26 @@
+$kind: http-request
+description: ""
+url: http://127.0.0.1:8000/api/schedules/working-hours/
+method: POST
+headers:
+  Authorization: Token abf9937f533975adedcfa02afe6f851d3710aa45
+body:
+  type: json
+  content: "{\r
+
+    \    \"date\": \"2026-12-09\",\r
+
+    \    \"intervals\": [\r
+
+    \        {\r
+
+    \            \"start_time\": \"09:00\",\r
+
+    \            \"end_time\": \"18:00\"\r
+
+    \        }\r
+
+    \    ]\r
+
+    }"
+order: 11000

@@ -1,0 +1,8 @@
+$kind: http-request
+description: ""
+url: http://127.0.0.1:8000/api/bookings/available-slots/?service=ba6b104c-33a4-4c8e-9630-b5661cb281bc&date=2026-12-09
+method: GET
+queryParams:
+  service: ba6b104c-33a4-4c8e-9630-b5661cb281bc
+  date: 2026-12-09
+order: 13000

@@ -1,0 +1,7 @@
+$kind: http-request
+description: ""
+url: http://127.0.0.1:8000/api/users/me/
+method: GET
+headers:
+  Authorization: Token b84d26190919e6d3884306afd9a065602c0fd35b
+order: 6000

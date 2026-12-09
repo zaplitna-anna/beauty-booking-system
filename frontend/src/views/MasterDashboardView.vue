@@ -44,7 +44,6 @@ const availableSlots = ref([])
 const bookingWindow = ref(null)
 let slotsRequest = 0
 
-const confirmedCount = computed(() => bookings.value.filter(item => item.status === 'CONFIRMED').length)
 const activeServices = computed(() => services.value.filter(item => item.is_active))
 
 const specializationOptions = [
@@ -233,7 +232,7 @@ async function saveProfile() {
     }
     const result = await updateMasterProfile(body)
     applyPublicProfile(result)
-    showNotice('showNotice('Профіль успішно збережено!')')
+    showNotice('Профіль успішно збережено!')
   } catch (error) { errorNotice(error) }
   finally { busy.value = false }
 }
@@ -467,7 +466,7 @@ async function cancelMasterBooking(booking) {
                       title="Введіть номер у форматі +380 (XX) XXX-XX-XX" autocomplete="tel" />
                   </label>
 
-                 
+
 <label>
   Послуга
   <select v-model="bookingForm.service" required @change="loadAvailableSlots">
@@ -562,7 +561,7 @@ async function cancelMasterBooking(booking) {
                     <h3>Фотографія профілю</h3>
                     <p>Додай фото, щоб клієнти могли тебе впізнати.</p>
 
-                    
+
 <div class="photo-actions">
   <label class="upload-button">
     {{ photoPreview ? 'Змінити фотографію' : 'Обрати фотографію' }}
@@ -644,7 +643,7 @@ async function cancelMasterBooking(booking) {
                     />
                   </label>
 
-                  
+
 <div class="specialization-field">
   <label>Напрями роботи</label>
 
